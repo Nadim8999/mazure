@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Serverless Task Manager Demo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen p-4 sm:p-8">
+
+    <div class="max-w-4xl mx-auto">
+        
+        <header class="text-center mb-10 p-6 rounded-xl bg-white shadow-lg">
+            <h1 class="text-4xl font-extrabold text-indigo-700 mb-2">Azure Serverless Task Demo</h1>
+            <p class="text-gray-600">
+                This client simulates retrieving data from a deployed **Azure Function API** endpoint.
+            </p>
+            <p id="api-url-display" class="text-sm text-gray-400 mt-2 break-words">
+                API URL: <span class="font-mono text-xs">Loading...</span>
+            </p>
+        </header>
+
+        <main class="space-y-6">
+            
+            <section class="flex flex-col sm:flex-row gap-4">
+                <div class="w-full sm:w-1/2 p-4 sm:p-6 bg-white rounded-xl shadow-md">
+                    <h2 class="text-xl font-semibold text-gray-800 mb-3 border-b pb-2">Function Explanation</h2>
+                    <ul class="text-sm text-gray-600 space-y-2">
+                        <li class="flex items-start">
+                            <span class="text-green-500 mr-2 font-bold text-lg leading-none">&#x2713;</span>
+                            <div>**Service**: Azure Function (HTTP Trigger).</div>
+                        </li>
+                        <li class="flex items-start">
+                            <span class="text-green-500 mr-2 font-bold text-lg leading-none">&#x2713;</span>
+                            <div>**Language**: Python/Node.js (for high speed/low latency).</div>
+                        </li>
+                        <li class="flex items-start">
+                            <span class="text-green-500 mr-2 font-bold text-lg leading-none">&#x2713;</span>
+                            <div>**Payload**: Returns a JSON array of `Task` objects.</div>
+                        </li>
+                        <li class="flex items-start">
+                            <span class="text-green-500 mr-2 font-bold text-lg leading-none">&#x2713;</span>
+                            <div>**Cost Model**: Pay-per-execution, not per hour.</div>
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="w-full sm:w-1/2 p-4 sm:p-6 bg-white rounded-xl shadow-md">
+                    <h2 class="text-xl font-semibold text-gray-800 mb-3 border-b pb-2">Actions</h2>
+                    <button id="fetch-data-btn" class="w-full px-4 py-2 bg-indigo-600 text-white font-semibold rounded-lg shadow-md hover:bg-indigo-700 focus:outline-none transition-colors disabled:opacity-50"
+                            onclick="fetchTasks()">
+                        Fetch Data from Azure Function
+                    </button>
+                    <button id="reset-btn" class="w-full px-4 py-2 mt-3 bg-red-500 text-white font-semibold rounded-lg shadow-md hover:bg-red-600 focus:outline-none transition-colors"
+                            onclick="resetDashboard()">
+                        Reset Dashboard
+                    </button>
+                </div>
+            </section>
+            
+            <div id="status-message" class="text-center p-4 bg-yellow-100 text-yellow-800 rounded-lg shadow hidden">
+                Loading data from the Azure Function...
+            </div>
+
+            <section class="p-4 sm:p-6 bg-white rounded-xl shadow-lg">
+                <h2 class="text-2xl font-semibold text-gray-800 mb-4">Retrieved Tasks (<span id="task-count">0</span>)</h2>
+                <div id="task-list" class="space-y-3">
+                    <p class="text-gray-500 italic" id="placeholder-text">Click 'Fetch Data' to call the serverless API.</p>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- The Modal for Alerts (Required substitute for alert()) -->
+    <div id="alert-modal" class="fixed inset-0 bg-gray-600 bg-opacity-75 flex items-center justify-center hidden transition-opacity">
+        <div class="bg-white rounded-xl shadow-2xl p-6 m-4 max-w-sm w-full transform transition-all scale-100">
+            <div class="flex justify-between items-center mb-4">
+                <h4 class="text-lg font-bold text-red-600">API Error</h4>
+                <button id="close-modal" class="text-gray-500 hover:text-gray-800 text-2xl leading-none">&times;</button>
+            </div>
+            <p id="alert-message" class="text-gray-700"></p>
+            <button class="mt-4 w-full bg-red-500 text-white py-2 rounded-lg hover:bg-red-600" onclick="document.getElementById('alert-modal').classList.add('hidden')">Close</button>
+        </div>
+    </div>
+
+    <script>
+        // NOTE: This URL is a simulated endpoint. In a real project, this would be the actual Azure Function URL.
+        const AZURE_FUNCTION_URL = 'https://fake-serverless-api.azurewebsites.net/api/gettasks';
+
+        // Placeholder data simulating the successful JSON response from the Azure Function
+        const MOCK_API_RESPONSE = [
+            { id: 1, title: "Configure Function App in Azure", status: "Completed", effort: "High" },
+            { id: 2, title: "Create Storage Account for Task Data", status: "Pending", effort: "Medium" },
+            { id: 3, title: "Implement basic HTTP trigger logic", status: "Completed", effort: "Low" },
+            { id: 4, title: "Optimize cold start time (Simulated)", status: "Pending", effort: "High" }
+        ];
+
+        const outputList = document.getElementById('task-list');
+        const statusMessage = document.getElementById('status-message');
+        const fetchDataBtn = document.getElementById('fetch-data-btn');
+        const placeholderText = document.getElementById('placeholder-text');
+        const taskCount = document.getElementById('task-count');
+        const apiUrlDisplay = document.getElementById('api-url-display');
+        const alertModal = document.getElementById('alert-modal');
+        const alertMessage = document.getElementById('alert-message');
+        const closeModalButton = document.getElementById('close-modal');
+
+        // Function to show a custom alert message (replacement for standard alert())
+        function showAlert(message) {
+            alertMessage.textContent = message;
+            alertModal.classList.remove('hidden');
+        }
+
+        closeModalButton.addEventListener('click', () => {
+            alertModal.classList.add('hidden');
+        });
+
+        // Initialize/reset UI
+        function resetDashboard() {
+            outputList.innerHTML = '<p class="text-gray-500 italic" id="placeholder-text">Click \'Fetch Data\' to call the serverless API.</p>';
+            statusMessage.classList.add('hidden');
+            fetchDataBtn.disabled = false;
+            fetchDataBtn.textContent = 'Fetch Data from Azure Function';
+            taskCount.textContent = '0';
+            console.log("Dashboard reset.");
+        }
+
+        // Simulate the API call
+        async function fetchTasks() {
+            fetchDataBtn.disabled = true;
+            fetchDataBtn.textContent = 'Calling API...';
+            statusMessage.classList.remove('hidden');
+            outputList.innerHTML = '';
+            taskCount.textContent = '...';
+
+            // Simulate network delay for a more realistic feel
+            await new Promise(resolve => setTimeout(resolve, 1500));
+
+            try {
+                // In a real scenario, we'd use fetch(AZURE_FUNCTION_URL).
+                // Here, we simulate success 90% of the time, and failure 10%
+                if (Math.random() < 0.9) { 
+                    // Success simulation
+                    renderTasks(MOCK_API_RESPONSE);
+                    statusMessage.classList.add('hidden');
+                    console.log("API call successful (Simulated).");
+                } else {
+                    // Failure simulation
+                    throw new Error("Simulated Azure Function Error: Check network logs or Function App diagnostics.");
+                }
+
+            } catch (error) {
+                console.error("Fetch Error:", error);
+                showAlert(`Failed to fetch data: ${error.message}. Please try again later.`);
+                resetDashboard(); // Re-enable button on failure
+            } finally {
+                fetchDataBtn.disabled = false;
+                fetchDataBtn.textContent = 'Fetch Data from Azure Function';
+            }
+        }
+
+        // Function to render the retrieved data
+        function renderTasks(tasks) {
+            outputList.innerHTML = '';
+            taskCount.textContent = tasks.length;
+
+            tasks.forEach(task => {
+                const statusClass = task.status === 'Completed' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700';
+                
+                const taskItem = document.createElement('div');
+                taskItem.className = 'p-4 border border-gray-200 rounded-lg flex justify-between items-center bg-white hover:shadow-lg transition-shadow';
+                taskItem.innerHTML = `
+                    <div>
+                        <p class="text-lg font-medium text-gray-900">${task.title}</p>
+                        <p class="text-sm text-gray-500">Effort: ${task.effort}</p>
+                    </div>
+                    <span class="px-3 py-1 text-xs font-semibold rounded-full ${statusClass}">
+                        ${task.status}
+                    </span>
+                `;
+                outputList.appendChild(taskItem);
+            });
+        }
+
+        // Initialize display
+        apiUrlDisplay.querySelector('span').textContent = AZURE_FUNCTION_URL;
+        console.log("Application loaded. Ready to call simulated Azure Function.");
+
+    </script>
+</body>
+</html>
